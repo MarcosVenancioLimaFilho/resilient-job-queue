@@ -1,0 +1,23 @@
+[
+  {
+    "job_id": "JOB-001",
+    "description": "Sync delivery receipt #101",
+    "attempts": 0,
+    "status": "pending",
+    "last_error": ""
+  },
+  {
+    "job_id": "JOB-002",
+    "description": "FORCE_FAIL: Send webhook timeout test",
+    "attempts": 0,
+    "status": "pending",
+    "last_error": ""
+  },
+  {
+    "job_id": "JOB-003",
+    "description": "Export daily cash summary",
+    "attempts": 0,
+    "status": "pending",
+    "last_error": ""
+  }
+]
