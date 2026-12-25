@@ -1,7 +1,11 @@
+import argparse
 from collections import deque
-from dataclasses import dataclass, asdict
+from dataclasses import asdict, dataclass
+from datetime import datetime
 import json
+import os
 from pathlib import Path
+import shutil
 from typing import Any
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -34,6 +38,17 @@ class Job:
         )
 
 
+def _backup_corrupt_file(path: Path) -> Path | None:
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    backup_path = path.with_name(f"{path.name}.corrupt_{timestamp}.bak")
+    try:
+        shutil.copy2(path, backup_path)
+        return backup_path
+    except OSError as exc:
+        print(f"[WARN] Could not back up corrupt file {path.name}: {exc}")
+        return None
+
+
 def load_jobs(path: Path) -> deque[Job]:
     if not path.exists():
         return deque()
@@ -41,10 +56,15 @@ def load_jobs(path: Path) -> deque[Job]:
     try:
         raw_data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as exc:
-        print(f"[WARN] Could not read {path.name}: {exc}. Starting empty queue.")
+        backup_path = _backup_corrupt_file(path)
+        backup_msg = f" Backup saved to {backup_path.name}." if backup_path else ""
+        print(f"[WARN] Could not read {path.name}: {exc}.{backup_msg} Starting empty queue.")
         return deque()
 
     if not isinstance(raw_data, list):
+        backup_path = _backup_corrupt_file(path)
+        backup_msg = f" Backup saved to {backup_path.name}." if backup_path else ""
+        print(f"[WARN] Invalid format in {path.name}.{backup_msg} Starting empty queue.")
         return deque()
 
     return deque(Job.from_dict(item) for item in raw_data if isinstance(item, dict))
@@ -52,14 +72,26 @@ def load_jobs(path: Path) -> deque[Job]:
 
 def save_jobs(path: Path, jobs: deque[Job] | list[Job]) -> None:
     payload = [job.to_dict() for job in jobs]
-    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-import argparse
+    content = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    temp_path = path.with_name(f"{path.name}.tmp")
+    temp_path.write_text(content, encoding="utf-8")
+    os.replace(temp_path, path)
 
 
 def enqueue_job(queue: deque[Job], job_id: str, description: str) -> Job:
     job = Job(job_id=job_id.strip(), description=description.strip())
     queue.append(job)
     return job
+
+
+def has_duplicate_job_id(
+    job_id: str,
+    queue: deque[Job],
+    completed: list[Job],
+    failed: list[Job],
+) -> bool:
+    existing_ids = {job.job_id for job in (*queue, *completed, *failed)}
+    return job_id.strip() in existing_ids
 
 
 def simulate_execution(job: Job) -> None:
@@ -135,9 +167,7 @@ def main() -> None:
         if not sample_file.exists():
             print("[ERROR] sample_jobs.json not found.")
             return
-        QUEUE_FILE.write_text(
-            sample_file.read_text(encoding="utf-8"), encoding="utf-8"
-        )
+        save_jobs(QUEUE_FILE, load_jobs(sample_file))
         print("[OK] jobs.json initialized from sample_jobs.json.")
         return
 
@@ -146,6 +176,9 @@ def main() -> None:
     failed = list(load_jobs(FAILED_FILE))
 
     if args.command == "add":
+        if has_duplicate_job_id(args.job_id, queue, completed, failed):
+            print(f"[SKIP] Job ID '{args.job_id.strip()}' already exists.")
+            return
         job = enqueue_job(queue, args.job_id, args.description)
         save_jobs(QUEUE_FILE, queue)
         print(f"[ENQUEUED] {job.job_id} at tail of queue.")
