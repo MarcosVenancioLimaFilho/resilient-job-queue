@@ -5,3 +5,5 @@ __pycache__/
 jobs.json
 failed_jobs.json
 completed_jobs.json
+*.bak
+*.tmp
